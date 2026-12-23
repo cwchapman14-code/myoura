@@ -156,7 +156,7 @@
       </ol>
       <button class="ghost small" id="copyScript1">Copy setup script</button>
       <label>Your key</label>
-      <div class="row"><code class="box" id="keyShow" style="flex:1"></code><button class="ghost small" id="copyKey1">Copy</button></div>
+      <div class="row"><code class="box" id="keyShow" style="flex:1"></code><button class="ghost small" id="copyKey1">Copy</button><button class="ghost small" id="editKey1">Edit</button></div>
       <label for="urlInput">Web app URL</label>
       <input id="urlInput" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/.../exec">
       <div style="margin-top:10px"><button class="ghost small" id="saveUrl">Connect script</button></div>
@@ -357,6 +357,8 @@
           $("copyKey").onclick = function(){ copy(setupCode(), $("copyKey"), "Code copied"); };
           $("hideKey").onclick = function(){ $("keyPanel").classList.add("hidden"); };
         }
+      } else if (res && res.error === "wrong key"){
+        showMsg("Your page and your Google script have different keys, so sign-in couldn't finish. Fix the key in step 1, then sign in again.");
       } else {
         showMsg("Oura sign-in didn't finish. Check that the client secret and redirect address match your Oura app, then try again." +
                 (res && res.detail ? " (" + res.detail.slice(0, 120) + ")" : ""));
@@ -1083,7 +1085,7 @@
     s1.textContent = "Checking…"; s1.style.color = "";
     checkStatus().then(function(st){
       if (!st || st.offline){ s1.textContent = "Couldn't reach the script. Check the URL and your connection."; s1.style.color = "var(--warn)"; return; }
-      if (st.bad){ s1.textContent = st.bad === "wrong key" ? "Connected, but the key doesn't match the script." : "The script answered with an error. Paste the latest setup script and deploy a new version."; s1.style.color = "var(--warn)"; return; }
+      if (st.bad){ s1.textContent = st.bad === "wrong key" ? "Connected, but the key doesn't match the script. Tap Edit and paste the key from your script, or copy the setup script again and redeploy it." : "The script answered with an error. Paste the latest setup script and deploy a new version."; s1.style.color = "var(--warn)"; return; }
       s1.textContent = "✓ Connected"; s1.style.color = "var(--ready)";
       s2.textContent = st.hasClient ? "✓ Saved in your script" : "Not saved yet.";
       s2.style.color = st.hasClient ? "var(--ready)" : "";
@@ -1108,6 +1110,10 @@
   $("copyRedirect").onclick = function(){ copy(REDIRECT, $("copyRedirect"), "Copied"); };
   $("copyScript1").onclick = function(){ copy(APPS_SCRIPT.replace("__KEY__", cfg.sheetKey), $("copyScript1"), "Script copied"); };
   $("copyKey1").onclick = function(){ copy(cfg.sheetKey, $("copyKey1"), "Copied"); };
+  $("editKey1").onclick = function(){
+    var k = prompt("Paste the key from your Apps Script (the text between the quotes on the line that starts with const SECRET)", cfg.sheetKey);
+    if (k && k.trim()){ cfg.sheetKey = k.trim().replace(/^['"]|['"];?$/g, ""); saveCfg(true); $("keyShow").textContent = cfg.sheetKey; $("sSheetKey").textContent = cfg.sheetKey; hideMsg(); refreshSteps(); }
+  };
   $("saveUrl").onclick = function(){
     var u = $("urlInput").value.trim();
     if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(u)){ showMsg("That doesn't look like an Apps Script web app URL. It starts with https://script.google.com/"); return; }
@@ -1120,6 +1126,7 @@
     sheetPost({secret: cfg.sheetKey, action: "ouraSetup", clientId: id, clientSecret: sec}).then(function(res){
       $("clientSecret").value = "";
       if (res && res.ok){ store.set("oura_client_id", id); hideMsg(); refreshSteps(); }
+      else if (res && res.error === "wrong key") showMsg("Not saved: your page and your Google script have different keys. Fix the key in step 1 first.");
       else showMsg("Your script didn't save it" + (res && res.error ? ": " + res.error : "."));
     }, function(){ showMsg("Couldn't reach your Google script."); });
   };

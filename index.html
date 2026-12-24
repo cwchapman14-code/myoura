@@ -359,6 +359,9 @@
         }
       } else if (res && res.error === "wrong key"){
         showMsg("Your page and your Google script have different keys, so sign-in couldn't finish. Fix the key in step 1, then sign in again.");
+        } else if (res && res.detail && /invalid_request/.test(res.detail)){
+        showMsg("Oura turned down the sign-in because your client ID and secret aren't saved in your script. Enter both in step 2, tap Save to my script, then sign in again.");
+        refreshSteps();
       } else {
         showMsg("Oura sign-in didn't finish. Check that the client secret and redirect address match your Oura app, then try again." +
                 (res && res.detail ? " (" + res.detail.slice(0, 120) + ")" : ""));
@@ -367,8 +370,16 @@
   }
 
   function signIn(){
-    var id = store.get("oura_client_id") || $("clientId").value.trim();
-    if (!id){ showMsg("Save your Oura client ID in step 2 first."); return; }
+    $("signIn").disabled = true;
+    checkStatus().then(function(st){
+      $("signIn").disabled = false;
+      if (!st || st.offline){ showMsg("Couldn't reach your Google script. Check step 1 first."); return; }
+      if (st.bad){ showMsg(st.bad === "wrong key" ? "Fix the key in step 1 first." : "Your Google script answered with an error. Check step 1."); return; }
+      if (!st.hasClient){ showMsg("Your Oura client ID and secret aren't saved in your script yet. Enter both in step 2 and tap Save to my script, then sign in."); refreshSteps(); return; }
+      goToOura(st.clientId);
+    });
+  }
+  function goToOura(id){
     var state = Math.random().toString(36).slice(2) + Date.now().toString(36);
     store.set("oura_state", state);
     location.href = AUTH + "?response_type=code&client_id=" + encodeURIComponent(id) +

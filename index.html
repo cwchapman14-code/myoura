@@ -157,6 +157,23 @@
   .ex .mainbox input{width:18px;height:18px;accent-color:var(--plate)}
   .signout{display:block;margin:28px auto 0;padding:12px}
 
+  .ptr{height:0;overflow:hidden;text-align:center;color:var(--muted);font-size:13px;line-height:40px;transition:height .2s}
+  .toast{position:fixed;left:50%;bottom:calc(var(--tabh) + env(safe-area-inset-bottom) + 18px);transform:translate(-50%,20px);opacity:0;pointer-events:none;
+    background:var(--plate);color:var(--ink);font-weight:600;font-size:15px;padding:11px 16px;border-radius:12px;width:max-content;max-width:calc(100% - 32px);text-align:center;transition:opacity .2s,transform .2s;z-index:20}
+  .toast.show{opacity:1;transform:translate(-50%,0)}
+  @media (prefers-reduced-motion: reduce){ .toast,.ptr{transition:none} }
+  .prchip{display:inline-block;font:600 12px/1 var(--txt);color:var(--ink);background:var(--plate);border-radius:6px;padding:4px 7px;margin-right:8px;vertical-align:1px}
+  .prchip.small{font-size:11px;padding:3px 5px;margin:0 0 0 4px}
+  .lnote{display:block;font-size:13px;color:var(--plate);font-weight:400;margin-top:3px}
+  .wrow{display:flex;align-items:center;justify-content:space-between;padding:0 10px 10px;font-size:14px;color:var(--muted)}
+  .wstep{display:flex;align-items:center;gap:6px}
+  .wstep button{width:40px;height:36px;border-radius:10px;background:var(--bg);font:500 20px/1 var(--num)}
+  .wstep span{min-width:70px;text-align:center;font:600 17px/1 var(--num);color:var(--text);font-variant-numeric:tabular-nums}
+  .rowacts{display:flex;justify-content:space-between;gap:12px;padding:0 10px 14px;font-size:14px}
+  .rowacts .link{font-size:14px}
+  .exgrid > div.full{grid-column:1 / -1}
+  .stale{background:var(--surface);border-radius:12px;padding:11px 14px;font-size:14px;color:var(--warn);margin:0 0 16px}
+
   /* ---------- Tab bar ---------- */
   .tabbar{position:fixed;left:0;right:0;bottom:0;z-index:10;display:flex;justify-content:center;
     padding:6px 8px calc(env(safe-area-inset-bottom) + 4px);background:rgba(27,29,33,.88);
@@ -169,6 +186,7 @@
 </head>
 <body>
 <main>
+  <div class="ptr" id="ptr" aria-live="polite"></div>
   <header class="top">
     <div>
       <h1 id="pageTitle">My Oura</h1>
@@ -263,7 +281,10 @@
     </div>
 
     <div class="tab hidden" id="tab-progress">
-      <div class="row gtitle">
+      <div class="row gtitle"><span>This week</span><span id="weekRange"></span></div>
+      <div class="group"><div id="weekSummary"></div></div>
+
+      <div class="row gtitle" style="margin-top:26px">
         <span>Scores</span>
         <div class="seg" id="rangeSeg"><button data-d="7">7d</button><button data-d="14">14d</button><button data-d="30">30d</button></div>
       </div>
@@ -362,6 +383,7 @@
     </div>
   </section>
 </main>
+<div class="toast" id="toast" role="status"></div>
 
 <nav class="tabbar hidden" id="tabbar" aria-label="Sections"><div class="in">
   <button data-tab="today" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 9.5h2.5v5H3zM18.5 9.5H21v5h-2.5zM5.5 7.5h2.5v9H5.5zM16 7.5h2.5v9H16zM8 12h8"/></svg>Today</button>
@@ -521,9 +543,12 @@
                                                               : "Oura didn't return any data. Tap refresh to try again.");
       } else hideMsg();
       var g = function(n){ return (data && data[n]) || []; };
+      var hrs = g("heartrate"), newest = 0;
+      hrs.forEach(function(p){ var tt = new Date(p.timestamp).getTime(); if (tt > newest) newest = tt; });
+      lastRingTs = newest || lastRingTs;
       render(g("daily_sleep"), g("daily_readiness"), g("daily_activity"), g("sleep"), g("daily_stress"), g("heartrate"));
       lastLoad = Date.now();
-      $("subtitle").textContent = new Date().toLocaleDateString([], {month:"long", day:"numeric"}) + (demo ? ", sample data, updated " : ", updated ") + new Date().toLocaleTimeString([], {hour:"numeric", minute:"2-digit"});
+      updateSubtitle();
     };
     if (demo){ setTimeout(function(){ done(sampleData(), null); }, 150); return; }
     var days = {start_date: start, end_date: end};
@@ -546,6 +571,22 @@
     });
   }
 
+  var lastRingTs = 0;
+  function ago(ms){
+    var m = Math.round((Date.now() - ms) / 60000);
+    if (m < 2) return "just now";
+    if (m < 60) return m + " min ago";
+    var h = Math.round(m / 60); return h + (h === 1 ? " hour ago" : " hours ago");
+  }
+  function updateSubtitle(){
+    var day = new Date().toLocaleDateString([], {month:"long", day:"numeric"});
+    $("subtitle").textContent = day + (demo ? ", sample data" : lastRingTs ? ", ring synced " + ago(lastRingTs) : lastLoad ? ", updated " + ago(lastLoad) : "");
+  }
+  function staleNote(){
+    if (demo || !lastRingTs || Date.now() - lastRingTs < 3 * 3600 * 1000) return "";
+    return '<p class="stale">Your ring last synced ' + ago(lastRingTs) + '. Open the Oura app to sync it, then pull down here to refresh.</p>';
+  }
+
   /* ---------- rendering ---------- */
   function byDay(arr){ return arr.slice().sort(function(a,b){ return a.day < b.day ? -1 : a.day > b.day ? 1 : 0; }); }
   function latest(arr){ var s=byDay(arr); return s.length ? s[s.length-1] : null; }
@@ -566,7 +607,8 @@
 
   function render(dSleep, dReady, dAct, sleeps, stress, hr){
     var ls=latest(dSleep), lr=latest(dReady), la=latest(dAct), lst=latest(stress);
-    lastData = {lr:lr, la:la, dAct:dAct};
+    lastData = {lr:lr, la:la, dAct:dAct, dSleep:dSleep};
+    renderWeekSummary(dSleep, dAct);
     renderPlan(lr, la, dAct);
     $("ringSleep").innerHTML = ring(ls && ls.score, "Sleep", COLORS.sleep);
     $("ringReady").innerHTML = ring(lr && lr.score, "Readiness", COLORS.ready);
@@ -677,7 +719,7 @@
   };
   var DEFAULTS = {pattern:"alt", anchor:ymd(new Date()), days:[1,3,5], restSteps:10000, trainSteps:7000,
                   adjust:"auto", tone:"push", unit:"lb", jump:5, repMin:8, repMax:12, miss:"drop", flip:false, sheetUrl:"", sheetKey:"", queue:[], history:[],
-                  program:DEFAULT_PROGRAM, log:{}};
+                  program:DEFAULT_PROGRAM, log:{}, altLifts:{}, swapNow:{}};
   var cfg = (function(){
     var c = JSON.parse(JSON.stringify(DEFAULTS));
     try { var s = JSON.parse(store.get("oura_coach") || "null"); if (s && s.v === 5) c = Object.assign(c, s); } catch(e){}
@@ -687,7 +729,7 @@
     return c;
   })();
   // Settings that follow you between Safari and the Home Screen app (stored in your Google script)
-  var SYNCED = ["pattern","anchor","days","restSteps","trainSteps","adjust","tone","unit","jump","repMin","repMax","miss","flip","program"];
+  var SYNCED = ["pattern","anchor","days","restSteps","trainSteps","adjust","tone","unit","jump","repMin","repMax","miss","flip","program","altLifts"];
   var pushTimer = null;
   function saveCfg(localOnly){
     if (!localOnly) cfg.updatedAt = Date.now();
@@ -784,21 +826,55 @@
     return p;
   }
 
-  // Log reps for today's set. 12+ clean reps at the planned weight adds the jump for next time.
-  function logSet(wk, i, reps, clean){
-    var e = cfg.program[wk][i], key = ymd(new Date()) + "|" + wk + "|" + i;
+  // The record that holds weight, last result and note for a row: the planned lift, or the lift
+  // you switched to because the machine was taken (each alternative keeps its own progression).
+  function altRec(name){
+    cfg.altLifts = cfg.altLifts || {};
+    return cfg.altLifts[name] || (cfg.altLifts[name] = {w: "", last: null, jump: "", note: ""});
+  }
+  function rowSource(wk, i, key){
+    var e = cfg.program[wk][i], alt = (cfg.swapNow || {})[key];
+    if (!alt) return {src: e, rec: e, name: e.n, alt: null};
+    var r = altRec(alt);
+    return {src: {n: alt, main: e.main, w: r.w, last: r.last, jump: r.jump || e.jump, note: r.note, swap: ""}, rec: r, name: alt, alt: alt};
+  }
+
+  // Personal record check against everything logged before for this lift.
+  function prFor(name, w, reps, key){
+    var rows = (cfg.history || []).filter(function(h){ return h.exercise === name && h.key !== key && !isNaN(parseFloat(h.weight)); });
+    if (!rows.length || w == null) return "";
+    var maxW = Math.max.apply(null, rows.map(function(h){ return parseFloat(h.weight); }));
+    if (w > maxW) return "Weight PR";
+    var same = rows.filter(function(h){ return parseFloat(h.weight) === w; });
+    if (same.length && reps > Math.max.apply(null, same.map(function(h){ return +h.reps || 0; }))) return "Rep PR";
+    return "";
+  }
+
+  // Log today's set. 12+ clean reps adds the jump for next time; under the low end drops it (if set).
+  function logSet(wk, i, reps, clean, weight){
+    var key = ymd(new Date()) + "|" + wk + "|" + i, rs = rowSource(wk, i, key), rec = rs.rec;
     var prev = cfg.log[key];
-    if (prev && (prev.bumped || prev.dropped) && prev.w != null) e.w = String(prev.w);   // undo an earlier change from today
-    var w = parseFloat(e.w);
-    var entry = {w: isNaN(w) ? null : w, reps: reps, clean: clean, bumped: false, dropped: false};
-    if (!isNaN(w) && clean && reps >= cfg.repMax){ e.w = String(w + jumpOf(e)); entry.bumped = true; }
-    else if (!isNaN(w) && cfg.miss === "drop" && reps < cfg.repMin && w - jumpOf(e) > 0){ e.w = String(w - jumpOf(e)); entry.dropped = true; }
+    if (prev && (prev.bumped || prev.dropped) && prev.w != null) rec.w = String(prev.w);   // undo an earlier change from today
+    var w = weight != null && !isNaN(weight) ? weight : parseFloat(rec.w);
+    var jump = jumpOf(rs.alt ? {jump: rec.jump || cfg.program[wk][i].jump} : rec);
+    var entry = {w: isNaN(w) ? null : w, reps: reps, clean: clean, bumped: false, dropped: false, alt: rs.alt};
+    if (!isNaN(w)) rec.w = String(w);
+    if (!isNaN(w) && clean && reps >= cfg.repMax){ rec.w = String(w + jump); entry.bumped = true; }
+    else if (!isNaN(w) && cfg.miss === "drop" && reps < cfg.repMin && w - jump > 0){ rec.w = String(w - jump); entry.dropped = true; }
+    entry.pr = prFor(rs.name, entry.w, reps, key);
     cfg.log[key] = entry;
-    e.last = {reps: reps, w: entry.w, date: ymd(new Date())};
+    rec.last = {reps: reps, w: entry.w, date: ymd(new Date())};
     var rd = lastData && lastData.lr ? lastData.lr.score : "";
-    queueSync({action:"save", key:key, date:ymd(new Date()), workout:wk, exercise:e.n, weight:entry.w, unit:cfg.unit,
-               reps:reps, clean:clean, result: entry.bumped ? "Weight up" : entry.dropped ? "Weight down" : "Same", readiness: rd == null ? "" : rd});
+    var result = (entry.bumped ? "Weight up" : entry.dropped ? "Weight down" : "Same") + (entry.pr ? ", " + entry.pr : "");
+    queueSync({action:"save", key:key, date:ymd(new Date()), workout:wk, exercise:rs.name, weight:entry.w, unit:cfg.unit,
+               reps:reps, clean:clean, result: result, readiness: rd == null ? "" : rd});
+    if (entry.pr) toast(entry.pr + ": " + rs.name + ", " + wTxt(entry.w) + " for " + reps + " reps");
     saveCfg(); rerenderPlan(); renderProgram();
+  }
+  function toast(text){
+    var t = $("toast"); if (!t) return;
+    t.textContent = text; t.classList.add("show");
+    clearTimeout(toast._t); toast._t = setTimeout(function(){ t.classList.remove("show"); }, 3200);
   }
 
   function headline(tier, r, wk){
@@ -861,37 +937,54 @@
         var rows = cfg.program[wk].map(function(e, i){
           if (!e.n) return "";
           total++;
-          var p = planExercise(e, tier), key = ymd(today) + "|" + wk + "|" + i, done = cfg.log[key];
+          var key = ymd(today) + "|" + wk + "|" + i, rs = rowSource(wk, i, key), done = cfg.log[key];
+          var p = planExercise(rs.src, tier);
+          if (rs.alt){ p.name = rs.alt; }
           if (done) doneCount++;
           if (done && done.w != null) p.w = done.w;
           var open = openIdx === wk + i && !done;
-          var prog = progressFor(e.n);
+          var prog = progressFor(rs.name);
           var sub = [];
-          if (p.name !== e.n) sub.push("in place of " + e.n);
+          if (rs.alt) sub.push("in place of " + e.n);
+          else if (p.name !== e.n) sub.push("in place of " + e.n);
           if (p.was != null) sub.push("usually " + wTxt(p.was));
-          if (e.last && e.last.reps != null && !done) sub.push("last time " + e.last.reps + " reps");
+          if (rs.src.last && rs.src.last.reps != null && !done) sub.push("last time " + rs.src.last.reps + " reps");
           if (prog) sub.push(prog);
+          var note = rs.src.note ? '<span class="lnote">' + esc(rs.src.note) + '</span>' : '';
           var right = done ? '<span class="chk">✓ ' + done.reps + ' reps</span>'
                            : '<span class="wt">' + (p.w != null ? wTxt(p.w) : (p.name !== e.n ? "your pick" : "–")) + '</span>';
           var body = "";
-          if (open && p.logs && p.w != null){
-            var start0 = stepVals[wk + i] != null ? stepVals[wk + i] : (e.last && e.last.reps != null ? e.last.reps : cfg.repMin);
+          if (open && p.logs){
+            var start0 = stepVals[wk + i] != null ? stepVals[wk + i] : (rs.src.last && rs.src.last.reps != null ? rs.src.last.reps : cfg.repMin);
             stepVals[wk + i] = start0;
-            body = '<div class="logrow"><div class="stepper"><button data-step="-1" data-i="' + i + '" data-wk="' + wk + '" aria-label="One rep fewer">−</button>' +
+            var w0 = wVals[wk + i] != null ? wVals[wk + i] : p.w;
+            wVals[wk + i] = w0;
+            body = '<div class="wrow"><span>Weight</span><div class="wstep">' +
+                     '<button data-wstep="-1" data-i="' + i + '" data-wk="' + wk + '" aria-label="Less weight">−</button>' +
+                     '<span data-wval="' + i + '">' + (w0 != null ? wTxt(w0) : "Set") + '</span>' +
+                     '<button data-wstep="1" data-i="' + i + '" data-wk="' + wk + '" aria-label="More weight">+</button></div></div>' +
+                   '<div class="logrow"><div class="stepper"><button data-step="-1" data-i="' + i + '" data-wk="' + wk + '" aria-label="One rep fewer">−</button>' +
                    '<span class="reps" data-reps="' + i + '" aria-live="polite">' + start0 + '</span>' +
                    '<button data-step="1" data-i="' + i + '" data-wk="' + wk + '" aria-label="One rep more">+</button></div>' +
                    '<button class="btn" data-log="' + i + '" data-wk="' + wk + '">Log</button>' +
-                   '<label class="form"><input type="checkbox" checked data-clean="' + i + '"> Good form</label></div>';
+                   '<label class="form"><input type="checkbox" checked data-clean="' + i + '"> Good form</label></div>' +
+                   '<div class="rowacts">' +
+                     (rs.alt ? '<button class="link" data-unswap="' + i + '" data-wk="' + wk + '">Back to ' + esc(e.n) + '</button>'
+                             : '<button class="link" data-swap="' + i + '" data-wk="' + wk + '">Machine taken? Switch lift</button>') +
+                     '<button class="link" data-note="' + i + '" data-wk="' + wk + '">' + (rs.src.note ? "Edit note" : "Add note") + '</button>' +
+                   '</div>';
           } else if (open){
-            body = '<div class="logged" style="color:var(--muted)">' + (p.logs ? "Add a weight for this lift in Settings to log it." : "Lighter days aren't logged, so your weights stay put.") + '</div>';
+            body = '<div class="logged" style="color:var(--muted)">Lighter days aren\'t logged, so your weights stay put.</div>';
           }
           if (done){
-            body = '<div class="logged">' + (done.bumped ? 'Next time ' + wTxt(parseFloat(e.w)) + ', up ' + wTxt(jumpOf(e)) : done.dropped ? 'Next time ' + wTxt(parseFloat(e.w)) + ', down ' + wTxt(jumpOf(e)) : (done.reps < cfg.repMin ? 'Same weight next time' : 'Same weight next time. Aim for ' + (done.reps + 1) + ' reps.')) +
+            var nextW = parseFloat(rs.rec.w), jmp = jumpOf(rs.alt ? {jump: rs.rec.jump || e.jump} : e);
+            body = '<div class="logged">' + (done.pr ? '<span class="prchip">' + esc(done.pr) + '</span>' : '') +
+                   (done.bumped ? 'Next time ' + wTxt(nextW) + ', up ' + wTxt(jmp) : done.dropped ? 'Next time ' + wTxt(nextW) + ', down ' + wTxt(jmp) : (done.reps < cfg.repMin ? 'Same weight next time' : 'Same weight next time. Aim for ' + (done.reps + 1) + ' reps.')) +
                    '<button class="link" data-relog="' + i + '">Change</button></div>';
           }
           return '<div class="lift' + (done ? ' done' : '') + (open ? ' open' : '') + '">' +
                  '<button class="lifthead" data-open="' + wk + i + '"' + (done ? ' disabled' : '') + ' aria-expanded="' + open + '">' +
-                   '<span class="ln">' + esc(p.name) + (sub.length ? '<small>' + esc(sub.join(", ")) + '</small>' : '') + '</span>' + right +
+                   '<span class="ln">' + esc(p.name) + (sub.length ? '<small>' + esc(sub.join(", ")) + '</small>' : '') + note + '</span>' + right +
                  '</button>' + body + '</div>';
         }).join("");
         html += '<div class="liftmeta"><span>Lifts</span><span>' + doneCount + ' of ' + total + ' done</span></div>' +
@@ -919,7 +1012,7 @@
     }
     html += '<div class="week" aria-label="Next 7 days">' + week + '</div>';
     if (train) html += '<p class="flip"><button class="link" id="flipBtn">Did the other workout last time? Switch A and B</button></p>';
-    $("plan").innerHTML = html;
+    $("plan").innerHTML = staleNote() + html;
     var fb = $("flipBtn");
     if (fb) fb.onclick = function(){ cfg.flip = !cfg.flip; saveCfg(); rerenderPlan(); };
   }
@@ -942,6 +1035,7 @@
     return "Same weight since " + since;
   }
   // logging clicks inside the plan card
+  var wVals = {};
   $("plan").addEventListener("click", function(ev){
     var op = ev.target.closest("[data-open]");
     if (op){ openIdx = openIdx === op.dataset.open ? null : op.dataset.open; rerenderPlan(); return; }
@@ -952,14 +1046,30 @@
       var sp = $("plan").querySelector('[data-reps="' + st.dataset.i + '"]'); if (sp) sp.textContent = nv;
       return;
     }
+    var ws = ev.target.closest("[data-wstep]");
+    if (ws){
+      var wk1 = ws.dataset.wk, i1 = +ws.dataset.i, k1 = wk1 + i1, e1 = cfg.program[wk1][i1];
+      var key1 = ymd(new Date()) + "|" + wk1 + "|" + i1, rs1 = rowSource(wk1, i1, key1);
+      var j1 = jumpOf(rs1.alt ? {jump: rs1.rec.jump || e1.jump} : e1);
+      var cur = wVals[k1];
+      if (cur == null){
+        var typed = prompt("Starting weight for " + rs1.name + " (" + cfg.unit + ")", "");
+        if (typed == null || isNaN(parseFloat(typed))) return;
+        wVals[k1] = Math.max(0, parseFloat(typed));
+      } else wVals[k1] = Math.max(0, Math.round((cur + parseInt(ws.dataset.wstep, 10) * j1) * 100) / 100);
+      var wv = $("plan").querySelector('[data-wval="' + i1 + '"]'); if (wv) wv.textContent = wTxt(wVals[k1]);
+      return;
+    }
     var b = ev.target.closest("[data-log]");
     if (b){
       var i = +b.dataset.log, wk = b.dataset.wk;
-      var reps = stepVals[wk + i];
+      var reps = stepVals[wk + i], wt = wVals[wk + i];
       if (reps == null || reps < 0) return;
+      if (wt == null){ toast("Set a weight first"); return; }
       var clean = $("plan").querySelector('[data-clean="' + i + '"]').checked;
       openIdx = null;
-      logSet(wk, i, reps, clean);
+      logSet(wk, i, reps, clean, wt);
+      delete wVals[wk + i];
       var list = cfg.program[wk];
       for (var n = 1; n <= list.length; n++){
         var j = (i + n) % list.length;
@@ -968,11 +1078,47 @@
       rerenderPlan();
       return;
     }
+    var sw = ev.target.closest("[data-swap]");
+    if (sw){
+      var wk3 = sw.dataset.wk, i3 = +sw.dataset.swap, e3 = cfg.program[wk3][i3], key3 = ymd(new Date()) + "|" + wk3 + "|" + i3;
+      var name3 = prompt("What are you doing instead of " + e3.n + "?", e3.alt || "");
+      if (!name3 || !name3.trim()) return;
+      name3 = name3.trim();
+      e3.alt = name3;
+      cfg.swapNow = cfg.swapNow || {}; cfg.swapNow[key3] = name3;
+      var r3 = altRec(name3);
+      delete wVals[wk3 + i3]; delete stepVals[wk3 + i3];
+      if (!r3.w){
+        var w3 = prompt("Starting weight for " + name3 + " (" + cfg.unit + ")", "");
+        if (w3 != null && !isNaN(parseFloat(w3))) r3.w = String(parseFloat(w3));
+      }
+      saveCfg(); rerenderPlan(); renderProgram();
+      return;
+    }
+    var us = ev.target.closest("[data-unswap]");
+    if (us){
+      var key4 = ymd(new Date()) + "|" + us.dataset.wk + "|" + us.dataset.unswap;
+      if (cfg.swapNow) delete cfg.swapNow[key4];
+      delete wVals[us.dataset.wk + us.dataset.unswap]; delete stepVals[us.dataset.wk + us.dataset.unswap];
+      saveCfg(true); rerenderPlan();
+      return;
+    }
+    var nt = ev.target.closest("[data-note]");
+    if (nt){
+      var wk5 = nt.dataset.wk, i5 = +nt.dataset.note, key5 = ymd(new Date()) + "|" + wk5 + "|" + i5, rs5 = rowSource(wk5, i5, key5);
+      var t5 = prompt("Note for " + rs5.name + " (seat height, grip, how it felt)", rs5.rec.note || "");
+      if (t5 == null) return;
+      rs5.rec.note = t5.trim();
+      saveCfg(); rerenderPlan(); renderProgram();
+      return;
+    }
     var c = ev.target.closest("[data-relog]");
     if (c){
-      var wk2 = whichWorkout(new Date()), k = ymd(new Date()) + "|" + wk2 + "|" + c.dataset.relog, prev = cfg.log[k];
-      if (prev && (prev.bumped || prev.dropped) && prev.w != null) cfg.program[wk2][+c.dataset.relog].w = String(prev.w);
-      openIdx = wk2 + c.dataset.relog; delete cfg.log[k]; queueSync({action:"delete", key:k}); saveCfg(); rerenderPlan(); renderProgram();
+      var wk2 = whichWorkout(new Date()), ii = +c.dataset.relog, k = ymd(new Date()) + "|" + wk2 + "|" + ii, prev = cfg.log[k];
+      var rec2 = prev && prev.alt ? altRec(prev.alt) : cfg.program[wk2][ii];
+      if (prev && prev.w != null) rec2.w = String(prev.w);
+      if (prev && prev.alt){ cfg.swapNow = cfg.swapNow || {}; cfg.swapNow[k] = prev.alt; }
+      openIdx = wk2 + ii; delete cfg.log[k]; queueSync({action:"delete", key:k}); saveCfg(); rerenderPlan(); renderProgram();
     }
   });
 
@@ -1022,6 +1168,7 @@
   var historyAll = false;
   function renderHistory(){
     var el = $("historyList"); if (!el) return;
+    if (lastData) renderWeekSummary(lastData.dSleep, lastData.dAct);
     var rows = (cfg.history || []).filter(function(h){ return h && h.date; });
     if (!rows.length){ el.innerHTML = '<p class="sub" style="margin:12px 0">Sets you log on the Today tab appear here.</p>'; $("historyMore").classList.add("hidden"); return; }
     var byDate = {};
@@ -1033,7 +1180,8 @@
       return '<div class="hday"><div class="row"><b>' + esc(noon(d).toLocaleDateString([], {weekday:"short", month:"short", day:"numeric"})) + '</b>' +
         '<span class="sub">Full Body ' + esc(wk) + (list[0].readiness !== "" && list[0].readiness != null ? ', readiness ' + esc(list[0].readiness) : '') + '</span></div>' +
         list.map(function(h){
-          var arrow = h.result === "Weight up" ? ' <span style="color:var(--ready)">↑</span>' : h.result === "Weight down" ? ' <span style="color:var(--hr)">↓</span>' : '';
+          var res = String(h.result || "");
+          var arrow = (/PR/.test(res) ? ' <span class="prchip small">PR</span>' : '') + (/^Weight up/.test(res) ? ' <span style="color:var(--ready)">↑</span>' : /^Weight down/.test(res) ? ' <span style="color:var(--hr)">↓</span>' : '');
           return '<div class="hrow"><span>' + esc(h.exercise) + '</span><span>' + (h.weight !== "" && h.weight != null ? esc(num(h.weight, 1)) + ' ' + esc(h.unit || cfg.unit) + ' × ' : '') + esc(h.reps) + arrow + '</span></div>';
         }).join("") + '</div>';
     }).join("");
@@ -1053,6 +1201,8 @@
           '<div><div class="mini">Weight (' + cfg.unit + ')</div><input data-f="w" type="number" inputmode="decimal" step="any" value="' + esc(e.w) + '"></div>' +
           '<div><div class="mini">Jump (' + cfg.unit + ')</div><input data-f="jump" type="number" inputmode="decimal" step="any" value="' + esc(e.jump) + '" placeholder="' + cfg.jump + '"></div>' +
           '<div><div class="mini">Easier exercise for low-readiness days</div><input data-f="swap" value="' + esc(e.swap) + '" placeholder="Optional"></div>' +
+          '<div class="full"><div class="mini">If the machine is taken</div><input data-f="alt" value="' + esc(e.alt || "") + '" placeholder="Optional"></div>' +
+          '<div class="full"><div class="mini">Note</div><input data-f="note" value="' + esc(e.note || "") + '" placeholder="Seat height, grip, cues"></div>' +
         '</div>' +
         '<div class="row"><label class="mainbox"><input data-f="main" type="checkbox"' + (e.main ? " checked" : "") + '> Main lift</label>' +
         '<span class="sub" style="font-size:13px">' + (e.last ? "Last time " + e.last.reps + " reps" + (e.last.w ? " at " + wTxt(e.last.w) : "") : "") + '</span></div>' +
@@ -1149,6 +1299,29 @@
   }
   var lastData = null;
 
+  /* ---------- weekly summary (Progress tab) ---------- */
+  function renderWeekSummary(dSleep, dAct){
+    var el = $("weekSummary"); if (!el) return;
+    var today = new Date(), dow = (today.getDay() + 6) % 7, mon = addDays(today, -dow), from = ymd(mon), to = ymd(today);
+    var inWeek = function(d){ return d >= from && d <= to; };
+    var hist = (cfg.history || []).filter(function(h){ return h && h.date && inWeek(h.date); });
+    var sessions = {}; hist.forEach(function(h){ sessions[h.date] = 1; });
+    var ups = hist.filter(function(h){ return /^Weight up/.test(String(h.result || "")); });
+    var prs = hist.filter(function(h){ return /PR/.test(String(h.result || "")); });
+    var sl = (dSleep || []).filter(function(r){ return inWeek(r.day) && r.score != null; });
+    var avgSleep = sl.length ? Math.round(sl.reduce(function(a, r){ return a + r.score; }, 0) / sl.length) : null;
+    var steps = (dAct || []).filter(function(r){ return inWeek(r.day); }).reduce(function(a, r){ return a + (r.steps || 0); }, 0);
+    var planned = 0; for (var i = 0; i <= dow; i++) if (isTraining(addDays(mon, i))) planned++;
+    var stat2 = function(v, k){ return '<div class="stat"><div class="v">' + esc(v) + '</div><div class="k">' + esc(k) + '</div></div>'; };
+    var html = '<div class="stats">' +
+      stat2(Object.keys(sessions).length + " of " + planned, "Workouts logged") +
+      stat2(String(prs.length), prs.length === 1 ? "Personal record" : "Personal records") +
+      stat2(avgSleep == null ? "–" : String(avgSleep), "Average sleep score") +
+      stat2(num(steps), "Steps") + '</div>';
+    if (ups.length) html += '<p class="sub" style="margin:0 0 12px">Weight went up on ' + esc(ups.map(function(h){ return h.exercise; }).filter(function(v, i, a){ return a.indexOf(v) === i; }).join(", ")) + '.</p>';
+    el.innerHTML = html;
+    $("weekRange").textContent = mon.toLocaleDateString([], {weekday:"short", month:"short", day:"numeric"}) + " to today";
+  }
   /* ---------- screens ---------- */
   var TABS = {today:"Today", recovery:"Recovery", progress:"Progress", settings:"Settings"};
   function showTab(name){
@@ -1236,9 +1409,38 @@
   Array.prototype.forEach.call($("rangeSeg").children, function(b){
     b.onclick = function(){ range = parseInt(b.dataset.d,10); store.set("oura_range", String(range)); load(); };
   });
+  function refreshNow(){ load(); if (!demo) pullHistory(); }
   document.addEventListener("visibilitychange", function(){
-    if (document.visibilityState === "visible" && !$("dash").classList.contains("hidden") && Date.now() - lastLoad > 10*60*1000){ load(); if (!demo) pullHistory(); }
+    if (document.visibilityState === "visible" && !$("dash").classList.contains("hidden") && Date.now() - lastLoad > 2*60*1000) refreshNow();
   });
+  // While the app is open: refresh every 5 minutes, and keep "synced … ago" current.
+  setInterval(function(){
+    if (document.visibilityState !== "visible" || $("dash").classList.contains("hidden")) return;
+    updateSubtitle();
+    if (!demo && Date.now() - lastLoad > 5*60*1000) refreshNow();
+  }, 60*1000);
+  // Pull to refresh (Home Screen apps don't have Safari's own)
+  (function(){
+    var startY = null, armed = false, ptr = $("ptr");
+    window.addEventListener("touchstart", function(e){
+      startY = (window.scrollY <= 0 && !$("dash").classList.contains("hidden")) ? e.touches[0].clientY : null;
+    }, {passive:true});
+    window.addEventListener("touchmove", function(e){
+      if (startY == null) return;
+      var dy = e.touches[0].clientY - startY;
+      if (dy <= 0){ ptr.style.height = "0px"; armed = false; return; }
+      armed = dy > 80;
+      ptr.style.height = Math.min(dy * 0.5, 44) + "px";
+      ptr.textContent = armed ? "Release to refresh" : "Pull to refresh";
+    }, {passive:true});
+    window.addEventListener("touchend", function(){
+      if (startY == null) return;
+      startY = null;
+      if (armed){ ptr.textContent = "Refreshing…"; refreshNow(); setTimeout(function(){ ptr.style.height = "0px"; }, 900); }
+      else ptr.style.height = "0px";
+      armed = false;
+    });
+  })();
 
   Array.prototype.forEach.call(document.querySelectorAll("#tabbar button"), function(b){ b.onclick = function(){ showTab(b.dataset.tab); }; });
   initSettings();
